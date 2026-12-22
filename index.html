@@ -1,0 +1,146 @@
+<!DOCTYPE html>
+<html lang="uk">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Кульки та метеорити зі складами</title>
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{height:100%}
+body{display:flex;flex-direction:column;background:#111b3a;font-family:"Trebuchet MS",Verdana,sans-serif;overflow:hidden}
+#top{display:flex;justify-content:space-around;align-items:center;gap:8px;color:#fff;padding:8px;font-size:1.1rem}
+#stage{flex:1;position:relative;min-height:0}
+canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
+#menu{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:min(92%,460px);max-height:96%;overflow:auto;background:#fffffff2;border-radius:20px;padding:18px;text-align:center;color:#1d2746;box-shadow:0 14px 40px #0006}
+#menu p{margin:8px 0}
+button{font:inherit;cursor:pointer;border:0;border-radius:10px;padding:8px 14px;background:#e4e9f5;color:#1d2746;box-shadow:0 3px 0 #8b96b5}
+.sel,#go,.k.hint{background:#ffd25a}
+#go{font-size:1.3rem;margin-top:8px}
+#kb{padding:6px}
+.row{display:flex;justify-content:center;gap:4px;margin:4px 0}
+.k{flex:1;max-width:50px;min-width:0;padding:7px 0;text-transform:uppercase;font-weight:bold}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<div id="top"><span id="score"></span><span id="lvl"></span><span id="lives"></span><button id="hintBtn">Підказка: вимк.</button><button id="pauseBtn">Пауза</button></div>
+<div id="stage"><canvas id="cv"></canvas>
+<div id="menu">
+<h2 id="title">Лови склади!</h2>
+<p id="text">Набери склад або слово, поки воно не торкнулося землі. Backspace стирає літеру, Esc ставить паузу.</p>
+<p><button data-m="balloon" class="sel">🎈 Кульки</button> <button data-m="meteor">☄️ Метеорити</button></p>
+<p><button data-s="0.7">Повільно</button> <button data-s="1" class="sel">Звичайно</button> <button data-s="1.5">Швидко</button></p>
+<button id="go">Почати</button>
+</div></div>
+<div id="kb"></div>
+<script>
+const SYL="ма мо ка ко ла ло на но та то ра ро са со ва ви ди ни ри ли па пу ба бу".split(" ");
+const WRD="кіт лис дім ліс сир мак жук сом рак дуб ніс рот сон мир літо мама тато риба коза сова вода нора луна зима".split(" ");
+const CODES={};"QWERTYUIOP[]ASDFGHJKL;'ZXCVBNM,.".split("").forEach((c,i)=>{const n={"[":"BracketLeft","]":"BracketRight",";":"Semicolon","'":"Quote",",":"Comma",".":"Period"}[c]||"Key"+c;CODES[n]="йцукенгшщзхїфівапролджєячсмитьбю"[i]});
+const $=id=>document.getElementById(id),cv=$("cv"),g=cv.getContext("2d");
+let W=300,H=300,mode="balloon",speed=1,state="menu",items=[],bits=[],typed="",score,lives,caught,miss,level,spawn,last=0,hint=false,shake=0;
+const stars=Array.from({length:90},()=>[Math.random(),Math.random()*.85,Math.random()*1.6+.4]);
+
+function resize(){const r=cv.getBoundingClientRect(),d=window.devicePixelRatio||1;W=r.width;H=r.height;cv.width=W*d;cv.height=H*d;g.setTransform(d,0,0,d,0,0)}
+function start(){items=[];bits=[];typed="";score=0;lives=3;caught=0;miss=0;level=1;spawn=.3;state="play";$("menu").hidden=true;hud()}
+function hud(){$("score").textContent="⭐ "+(score||0);$("lvl").textContent="Рівень "+(level||1);$("lives").textContent="❤️".repeat(lives??3)||"💔";keys()}
+const target=()=>items.filter(o=>o.t.startsWith(typed)).sort((a,b)=>b.y-a.y)[0];
+function keys(){const t=state==="play"&&target(),n=hint&&t?t.t[typed.length]:"";document.querySelectorAll(".k").forEach(b=>b.classList.toggle("hint",b.textContent===n))}
+function add(){
+ const pool=level<3?SYL:level<5?SYL.concat(WRD):WRD;
+ const free=pool.filter(t=>!items.some(o=>o.t[0]===t[0]));
+ const list=free.length?free:pool;
+ items.push({t:list[Math.random()*list.length|0],x:55+Math.random()*Math.max(W-110,1),y:-50,hue:Math.random()*360|0,p:Math.random()*7});
+}
+function boom(x,y,h){for(let i=0;i<28;i++){const a=Math.random()*7,v=40+Math.random()*180;bits.push({x,y,vx:Math.cos(a)*v,vy:Math.sin(a)*v,l:1,c:`hsl(${h+Math.random()*30},90%,62%)`})}}
+function press(k){
+ if(state!=="play")return;
+ if(k==="back"){typed=typed.slice(0,-1);keys();return}
+ const next=typed+k;
+ if(!items.some(o=>o.t.startsWith(next))){miss++;shake=.25;return}
+ typed=next;
+ const hit=items.filter(o=>o.t===typed).sort((a,b)=>b.y-a.y)[0];
+ if(hit){items.splice(items.indexOf(hit),1);boom(hit.x,hit.y,mode==="meteor"?25:hit.hue);score+=hit.t.length*10;caught++;level=1+(caught/8|0);typed="";}
+ hud();
+}
+function update(dt){
+ spawn-=dt;
+ if(spawn<=0||!items.length){if(items.length<6)add();spawn=Math.max(1.5,3.4-level*.25)/speed}
+ const v=H*(.055+Math.min(level,8)*.007)*speed;
+ for(const o of [...items]){
+  o.y+=v*dt;
+  if(o.y>H-58){items.splice(items.indexOf(o),1);boom(o.x,H-45,15);lives--;shake=.4;if(!items.some(i=>i.t.startsWith(typed)))typed="";hud();
+   if(lives<=0){over();return}}
+ }
+}
+function over(){state="menu";$("title").textContent="Гру завершено";$("text").textContent=`Очки: ${score}. Зібрано: ${caught}. Хибних натискань: ${miss}.`;$("go").textContent="Грати ще";$("menu").hidden=false;keys()}
+function pause(){
+ if(state==="play"){state="pause";$("title").textContent="Пауза";$("text").textContent="Натисни «Продовжити» або Esc.";$("go").textContent="Продовжити";$("menu").hidden=false}
+ else if(state==="pause"){state="play";$("menu").hidden=true}
+}
+function disc(x,y,r,c){g.fillStyle=c;g.beginPath();g.arc(x,y,r,0,7);g.fill()}
+function scene(time){
+ const night=mode==="meteor",sky=g.createLinearGradient(0,0,0,H);
+ sky.addColorStop(0,night?"#080d26":"#3f9ee8");sky.addColorStop(1,night?"#43306b":"#d7f3ff");
+ g.fillStyle=sky;g.fillRect(0,0,W,H);
+ if(night){stars.forEach((s,i)=>{g.globalAlpha=.5+.5*Math.sin(time*2+i);disc(s[0]*W,s[1]*H,s[2],"#fff")});g.globalAlpha=1;disc(W*.85,H*.18,34,"#fdf3c4");disc(W*.85+13,H*.18-8,28,"#151a3b")}
+ else{disc(W*.87,H*.15,62,"#fff6a855");disc(W*.87,H*.15,36,"#ffe45c");for(let i=0;i<4;i++){const x=(i*W/3+time*(8+i*3))%(W+200)-100,y=40+i*H*.13;for(const [a,b,r] of [[0,0,24],[28,-12,30],[60,0,22],[30,6,28]])disc(x+a,y+b,r,"#ffffffcc")}}
+ [[46,night?"#2b2553":"#8fd27a",0],[26,night?"#19173a":"#4fae55",2]].forEach(([h,c,p])=>{g.fillStyle=c;g.beginPath();g.moveTo(0,H);for(let x=0;x<=W+20;x+=20)g.lineTo(x,H-h-12*Math.sin(x/90+p));g.lineTo(W,H);g.fill()});
+}
+function drawItem(o,time,active){
+ const x=o.x,y=o.y;
+ if(mode==="balloon"){
+  g.strokeStyle="#475569";g.beginPath();g.moveTo(x,y+42);g.quadraticCurveTo(x+9*Math.sin(time*3+o.p),y+58,x,y+74);g.stroke();
+  const gr=g.createRadialGradient(x-14,y-18,4,x,y,48);gr.addColorStop(0,`hsl(${o.hue},100%,88%)`);gr.addColorStop(1,`hsl(${o.hue},78%,50%)`);
+  g.fillStyle=gr;g.beginPath();g.ellipse(x,y,38,43,0,0,7);g.fill();
+ }else{
+  const tail=g.createLinearGradient(x,y-105,x,y);tail.addColorStop(0,"#ff7a1800");tail.addColorStop(1,"#ffb02e");
+  g.fillStyle=tail;g.beginPath();g.moveTo(x-30,y);g.lineTo(x+4*Math.sin(time*12+o.p),y-105);g.lineTo(x+30,y);g.fill();
+  disc(x,y,41,"#ff8a2a66");disc(x,y,35,"#74503f");disc(x-17,y-18,7,"#543a30");disc(x+19,y+17,6,"#543a30");
+ }
+ g.font="bold 24px 'Trebuchet MS',sans-serif";
+ const w=g.measureText(o.t).width+16;
+ g.fillStyle=active?"#ffd25a":"#fff";g.fillRect(x-w/2,y-17,w,34);
+ g.textAlign="left";g.textBaseline="middle";
+ const done=active?typed.length:0,left=x-(w-16)/2;
+ g.fillStyle="#16803c";g.fillText(o.t.slice(0,done),left,y);
+ g.fillStyle="#17203d";g.fillText(o.t.slice(done),left+g.measureText(o.t.slice(0,done)).width,y);
+}
+function frame(ms){
+ const dt=Math.min((ms-last)/1000,.05)||0,time=ms/1000;last=ms;
+ if(state==="play")update(dt);
+ g.save();
+ if(shake>0){shake-=dt;g.translate((Math.random()-.5)*8,0)}
+ scene(time);
+ const t=typed&&target();
+ items.forEach(o=>drawItem(o,time,o===t));
+ if(state!=="pause")bits=bits.filter(b=>(b.l-=dt*1.4)>0);
+ for(const b of bits){if(state!=="pause"){b.x+=b.vx*dt;b.y+=b.vy*dt;b.vy+=220*dt}g.globalAlpha=Math.max(b.l,0);disc(b.x,b.y,4,b.c)}
+ g.restore();
+ requestAnimationFrame(frame);
+}
+["йцукенгшщзхї","фівапролджє","ячсмитьбю⌫"].forEach(s=>{const r=document.createElement("div");r.className="row";for(const c of s){const b=document.createElement("button");b.className="k";b.textContent=c;b.tabIndex=-1;b.onmousedown=e=>e.preventDefault();b.onclick=()=>press(c==="⌫"?"back":c);r.appendChild(b)}$("kb").appendChild(r)});
+document.querySelectorAll("[data-m],[data-s]").forEach(b=>b.onclick=()=>{
+ const m=b.dataset.m;
+ if(m)mode=m;else speed=+b.dataset.s;
+ document.querySelectorAll(m?"[data-m]":"[data-s]").forEach(x=>x.classList.toggle("sel",x===b));
+});
+$("go").onclick=()=>{$("go").blur();state==="pause"?pause():start()};
+$("pauseBtn").onclick=()=>{$("pauseBtn").blur();pause()};
+$("hintBtn").onclick=()=>{hint=!hint;$("hintBtn").textContent="Підказка: "+(hint?"увімк.":"вимк.");$("hintBtn").blur();keys()};
+document.addEventListener("keydown",e=>{
+ if(e.ctrlKey||e.metaKey||e.altKey)return;
+ if(e.key==="Escape"){pause();return}
+ if(state!=="play")return;
+ let k=e.key==="Backspace"?"back":e.key.toLowerCase();
+ if(k!=="back"&&!/^[а-щьюяєіїґ]$/.test(k))k=CODES[e.code];
+ if(!k)return;
+ e.preventDefault();
+ if(!e.repeat)press(k);
+});
+document.addEventListener("visibilitychange",()=>{if(document.hidden&&state==="play")pause()});
+new ResizeObserver(resize).observe(cv);
+resize();hud();requestAnimationFrame(frame);
+</script>
+</body>
+</html>
